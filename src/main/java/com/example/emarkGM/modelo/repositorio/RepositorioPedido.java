@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface RepositorioPedido extends CrudRepository<Pedido, Long> {
     List<Pedido> findByUsuarioId(Long usuarioId);
+    List<Pedido> findAllByOrderByFechaCreacionDesc();
+    List<Pedido> findByUsuarioIdOrderByFechaCreacionDesc(Long usuarioId);
 }

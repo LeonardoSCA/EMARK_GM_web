@@ -25,7 +25,8 @@
           <nav class="d-flex flex-wrap gap-1">
             <a class="nav-link-custom" href="index.html">Inicio</a>
             <a class="nav-link-custom" href="catalogo.html">Catálogo Público</a>
-            <a class="nav-link-custom active" href="admin.html">Gestión de Inventario</a>
+            <a class="nav-link-custom" href="cuenta.html">Mi Cuenta</a>
+            <a class="nav-link-custom active" href="admin.html">Panel de Control</a>
           </nav>
           <div id="auth-nav-container" class="d-inline-flex align-items-center gap-2"></div>
         </div>
@@ -33,49 +34,157 @@
     </div>
   </header>
 
-  <main class="py-5">
+  <main class="py-4 py-lg-5">
     <div class="container">
       <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
         <div>
-          <h1 class="h2 mb-1">Gestión de Repuestos y Productos</h1>
-          <p class="text-muted mb-0">Agrega, edita o elimina repuestos del inventario en tiempo real.</p>
+          <h1 class="h2 mb-1">Panel de Control Administrativo</h1>
+          <p class="text-muted mb-0">Gestiona el inventario y el estado de entrega de todos los pedidos.</p>
         </div>
-        <button class="btn btn-emark" id="btn-nuevo-producto" data-bs-toggle="modal" data-bs-target="#productoModal">
-          + Nuevo Repuesto
-        </button>
       </div>
 
-      <div class="card shadow-sm border-0 mb-4">
-        <div class="card-body p-4">
-          <div class="row g-3 align-items-center mb-3">
-            <div class="col-md-6">
-              <input type="text" id="admin-search" class="form-control" placeholder="Buscar por repuesto, marca o maquinaria...">
+      <ul class="nav nav-tabs admin-tabs mb-4" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active" id="tab-inventario-btn" data-bs-toggle="tab" data-bs-target="#tab-inventario" type="button" role="tab">
+            🧰 Inventario
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link" id="tab-pedidos-btn" data-bs-toggle="tab" data-bs-target="#tab-pedidos" type="button" role="tab">
+            🚚 Pedidos y entregas
+            <span class="badge rounded-pill admin-tab-badge" id="admin-order-badge">0</span>
+          </button>
+        </li>
+      </ul>
+
+      <div class="tab-content">
+        <!-- Inventario -->
+        <div class="tab-pane fade show active" id="tab-inventario" role="tabpanel">
+          <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+            <div>
+              <h2 class="h4 mb-1">Gestión de Repuestos y Productos</h2>
+              <p class="text-muted mb-0">Agrega, edita o elimina repuestos del inventario en tiempo real.</p>
             </div>
-            <div class="col-md-6 text-md-end text-muted">
-              Total registrados: <strong id="admin-product-count">0</strong>
+            <button class="btn btn-emark" id="btn-nuevo-producto" data-bs-toggle="modal" data-bs-target="#productoModal">
+              + Nuevo Repuesto
+            </button>
+          </div>
+
+          <div class="card shadow-sm border-0 mb-4">
+            <div class="card-body p-4">
+              <div class="row g-3 align-items-center mb-3">
+                <div class="col-md-6">
+                  <input type="text" id="admin-search" class="form-control" placeholder="Buscar por repuesto, marca o maquinaria...">
+                </div>
+                <div class="col-md-6 text-md-end text-muted">
+                  Total registrados: <strong id="admin-product-count">0</strong>
+                </div>
+              </div>
+
+              <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                  <thead class="table-light">
+                    <tr>
+                      <th>ID</th>
+                      <th>Imagen</th>
+                      <th>Repuesto</th>
+                      <th>Marca</th>
+                      <th>Maquinaria</th>
+                      <th>Precio</th>
+                      <th>Stock</th>
+                      <th class="text-center">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-product-tbody">
+                    <tr>
+                      <td colspan="8" class="text-center py-4 text-muted">Cargando inventario...</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pedidos -->
+        <div class="tab-pane fade" id="tab-pedidos" role="tabpanel">
+          <div class="row g-3 mb-4">
+            <div class="col-6 col-lg">
+              <div class="admin-stat-card">
+                <span>Total pedidos</span>
+                <strong id="admin-stat-orders">0</strong>
+              </div>
+            </div>
+            <div class="col-6 col-lg">
+              <div class="admin-stat-card admin-stat-orange">
+                <span>En curso</span>
+                <strong id="admin-stat-active">0</strong>
+              </div>
+            </div>
+            <div class="col-6 col-lg">
+              <div class="admin-stat-card admin-stat-green">
+                <span>Entregados</span>
+                <strong id="admin-stat-delivered">0</strong>
+              </div>
+            </div>
+            <div class="col-6 col-lg">
+              <div class="admin-stat-card admin-stat-red">
+                <span>Cancelados</span>
+                <strong id="admin-stat-cancelled">0</strong>
+              </div>
+            </div>
+            <div class="col-6 col-lg">
+              <div class="admin-stat-card admin-stat-dark">
+                <span>Ventas válidas</span>
+                <strong id="admin-stat-sales">S/ 0.00</strong>
+              </div>
             </div>
           </div>
 
-          <div class="table-responsive">
-            <table class="table table-hover align-middle">
-              <thead class="table-light">
-                <tr>
-                  <th>ID</th>
-                  <th>Imagen</th>
-                  <th>Repuesto</th>
-                  <th>Marca</th>
-                  <th>Maquinaria</th>
-                  <th>Precio</th>
-                  <th>Stock</th>
-                  <th class="text-center">Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="admin-product-tbody">
-                <tr>
-                  <td colspan="8" class="text-center py-4 text-muted">Cargando inventario...</td>
-                </tr>
-              </tbody>
-            </table>
+          <div class="card shadow-sm border-0 mb-4">
+            <div class="card-body p-4">
+              <div class="row g-3 align-items-center mb-3">
+                <div class="col-lg-5">
+                  <input type="search" id="admin-order-search" class="form-control" placeholder="Buscar por pedido, código, cliente o documento...">
+                </div>
+                <div class="col-lg-4">
+                  <select class="form-select" id="admin-order-filter">
+                    <option value="TODOS">Todos los estados</option>
+                    <option value="EN_CURSO">Solo pedidos en curso</option>
+                    <option value="PENDIENTE">Pendientes</option>
+                    <option value="CONFIRMADO">Confirmados</option>
+                    <option value="EN_PREPARACION">En preparación</option>
+                    <option value="EN_CAMINO">En camino</option>
+                    <option value="ENTREGADO">Entregados</option>
+                    <option value="CANCELADO">Cancelados</option>
+                  </select>
+                </div>
+                <div class="col-lg-3 d-flex justify-content-lg-end align-items-center gap-3">
+                  <span class="text-muted small">Total: <strong id="admin-order-count">0</strong></span>
+                  <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-admin-refresh-orders">↻ Actualizar</button>
+                </div>
+              </div>
+
+              <div class="table-responsive">
+                <table class="table table-hover align-middle admin-orders-table">
+                  <thead class="table-light">
+                    <tr>
+                      <th>Pedido</th>
+                      <th>Cliente</th>
+                      <th>Entrega</th>
+                      <th>Total</th>
+                      <th>Estado</th>
+                      <th class="text-end">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-orders-tbody">
+                    <tr>
+                      <td colspan="6" class="text-center py-4 text-muted">Cargando pedidos...</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -148,6 +257,38 @@
             <button type="submit" class="btn btn-emark" id="btn-guardar-producto">Guardar Repuesto</button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de gestión de pedido -->
+  <div class="modal fade" id="adminOrderModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content tracking-modal-content">
+        <div class="modal-header tracking-modal-header">
+          <div>
+            <h2 class="h5 mb-0" id="admin-order-title">Pedido</h2>
+            <p class="small text-muted mb-0" id="admin-order-subtitle"></p>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+        </div>
+        <div class="modal-body p-0" id="admin-order-detail"></div>
+        <div class="modal-footer admin-order-footer">
+          <div class="row g-2 w-100 align-items-end">
+            <div class="col-lg-4">
+              <label class="form-label small fw-semibold mb-1" for="admin-order-state">Nuevo estado</label>
+              <select class="form-select form-select-sm" id="admin-order-state"></select>
+            </div>
+            <div class="col-lg-5">
+              <label class="form-label small fw-semibold mb-1" for="admin-order-comment">Comentario para el cliente (opcional)</label>
+              <input type="text" class="form-control form-control-sm" id="admin-order-comment" placeholder="Ej. Repuesto validado y embalado en almacén">
+            </div>
+            <div class="col-lg-3 d-flex flex-wrap gap-2 justify-content-lg-end">
+              <button type="button" class="btn btn-sm btn-emark" id="btn-admin-save-order">Actualizar estado</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" id="btn-admin-cancel-order">Cancelar pedido</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

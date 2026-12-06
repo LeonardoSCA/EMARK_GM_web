@@ -28,6 +28,11 @@ public class ConfiguracionSeguridad {
         http
             .csrf(csrf -> csrf.disable())
             .cors(Customizer.withDefaults())
+            .headers(headers -> headers
+                .contentTypeOptions(cto -> {})
+                .frameOptions(fo -> fo.sameOrigin())
+                .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000))
+            )
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 // Rutas públicas de autenticación y recursos estáticos
@@ -40,8 +45,19 @@ public class ConfiguracionSeguridad {
                 .requestMatchers(HttpMethod.DELETE, "/api/productos/**", "/api/categorias/**").hasAuthority("ROLE_ADMINISTRADOR")
 
                 // Pedidos: Comprador y Administrador
+                .requestMatchers(HttpMethod.GET, "/api/pedidos").hasAuthority("ROLE_ADMINISTRADOR")
+                .requestMatchers(HttpMethod.PATCH, "/api/pedidos/**").hasAuthority("ROLE_ADMINISTRADOR")
                 .requestMatchers(HttpMethod.POST, "/api/pedidos/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/pedidos/**").authenticated()
+
+                // Actuator: salud e info públicos (sin detalles sensibles);
+                // métricas, loggers y Prometheus solo para administradores.
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                .requestMatchers("/actuator/prometheus").permitAll()
+                .requestMatchers("/actuator/**").hasAuthority("ROLE_ADMINISTRADOR")
+
+                // Mantenimiento y monitoreo operativo: solo administradores
+                .requestMatchers("/api/mantenimiento/**").hasAuthority("ROLE_ADMINISTRADOR")
 
                 .anyRequest().permitAll()
             )
@@ -54,7 +70,7 @@ public class ConfiguracionSeguridad {
     public CorsConfigurationSource fuenteConfiguracionCors() {
         CorsConfiguration configuracion = new CorsConfiguration();
         configuracion.setAllowedOriginPatterns(List.of("*"));
-        configuracion.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"));
+        configuracion.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
         configuracion.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"));
         configuracion.setAllowCredentials(false);
 

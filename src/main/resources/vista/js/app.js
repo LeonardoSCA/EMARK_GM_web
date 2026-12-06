@@ -11,8 +11,209 @@ const EMARK = {
   WHATSAPP: "51999999999",
 };
 
+// ==========================================
+// 0. ESTADOS DE PEDIDO Y SEGUIMIENTO
+// ==========================================
+const ORDER_FLOW = ["PENDIENTE", "CONFIRMADO", "EN_PREPARACION", "EN_CAMINO", "ENTREGADO"];
+
+const ORDER_STATUS = {
+  PENDIENTE: {
+    label: "Pedido recibido",
+    short: "Pendiente",
+    icon: "🧾",
+    tone: "pending",
+    progress: 8,
+    hint: "Estamos validando el pago y los datos del pedido.",
+  },
+  CONFIRMADO: {
+    label: "Pago confirmado",
+    short: "Confirmado",
+    icon: "✅",
+    tone: "confirmed",
+    progress: 28,
+    hint: "Pago aprobado. Tu pedido entrará a preparación.",
+  },
+  EN_PREPARACION: {
+    label: "En preparación",
+    short: "Preparando",
+    icon: "📦",
+    tone: "preparing",
+    progress: 50,
+    hint: "Estamos verificando, embalando y rotulando tus repuestos.",
+  },
+  EN_CAMINO: {
+    label: "En camino",
+    short: "En ruta",
+    icon: "🚚",
+    tone: "ontheway",
+    progress: 76,
+    hint: "Tu pedido salió del almacén y el conductor está en ruta.",
+  },
+  ENTREGADO: {
+    label: "Entregado",
+    short: "Entregado",
+    icon: "🏁",
+    tone: "delivered",
+    progress: 100,
+    hint: "El pedido llegó a su destino. ¡Gracias por tu compra!",
+  },
+  CANCELADO: {
+    label: "Cancelado",
+    short: "Cancelado",
+    icon: "✕",
+    tone: "cancelled",
+    progress: 0,
+    hint: "Este pedido fue cancelado y el stock fue devuelto al inventario.",
+  },
+};
+
+const ORDER_CANCEL_REASONS = [
+  "Ya no necesito el pedido",
+  "Pedido duplicado",
+  "Elegí el repuesto equivocado",
+  "Problema con la dirección de entrega",
+  "Otro motivo",
+];
+
 // Variable global de productos cargados
 let productos = [];
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function normalizeOrderState(estado) {
+  const value = String(estado || "PENDIENTE").toUpperCase().replace(/\s+/g, "_");
+  return value === "COMPLETADO" ? "ENTREGADO" : value;
+}
+
+function orderStatus(estado) {
+  const key = normalizeOrderState(estado);
+  return ORDER_STATUS[key] || ORDER_STATUS.PENDIENTE;
+}
+
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("es-PE", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function formatShortDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("es-PE", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function orderItemCount(order) {
+  return (order?.detalles || []).reduce((sum, detalle) => sum + (Number(detalle.cantidad) || 0), 0);
+}
+
+function productById(id) {
+  return productos.find((producto) => producto.id === id);
+}
+
+function orderItemsSummary(order) {
+  return (order?.detalles || []).map((detalle) => {
+    const producto = productById(detalle.productoId);
+    return {
+      nombre: producto ? producto.nombre : `Producto #${detalle.productoId}`,
+      imagen: producto ? producto.imagen : "imagenes/FILTRO DE ACEITE.jpg",
+      cantidad: Number(detalle.cantidad) || 0,
+      precioUnitario: Number(detalle.precioUnitario) || 0,
+    };
+  });
+}
+
+function canClientCancel(order) {
+  return ["PENDIENTE", "CONFIRMADO", "EN_PREPARACION"].includes(normalizeOrderState(order.estado));
+}
+
+function canAdminCancel(order) {
+  return !["ENTREGADO", "CANCELADO"].includes(normalizeOrderState(order.estado));
+}
+
+function authHeaders(extra = {}) {
+  const token = getAuthToken();
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  };
+}
+
+async function readApiError(res) {
+  try {
+    const data = await res.json();
+    return data.error || data.message || `Error HTTP ${res.status}`;
+  } catch {
+    try {
+      return (await res.text()) || `Error HTTP ${res.status}`;
+    } catch {
+      return `Error HTTP ${res.status}`;
+    }
+  }
+}
+
+async function fetchMyOrders() {
+  const res = await fetch(`${EMARK.API_BASE_URL}/pedidos/mis-pedidos`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error(await readApiError(res));
+  return res.json();
+}
+
+async function fetchAllOrdersFromAPI() {
+  const res = await fetch(`${EMARK.API_BASE_URL}/pedidos`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error(await readApiError(res));
+  return res.json();
+}
+
+async function fetchOrderFromAPI(id) {
+  const res = await fetch(`${EMARK.API_BASE_URL}/pedidos/${id}`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error(await readApiError(res));
+  return res.json();
+}
+
+async function updateOrderStateInAPI(id, estado, comentario) {
+  const res = await fetch(`${EMARK.API_BASE_URL}/pedidos/${id}/estado`, {
+    method: "PATCH",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ estado, comentario }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res));
+  return res.json();
+}
+
+async function cancelOrderInAPI(id, motivo) {
+  const res = await fetch(`${EMARK.API_BASE_URL}/pedidos/${id}/cancelar`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ motivo }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res));
+  return res.json();
+}
 
 // ==========================================
 // 1. MANEJO DE AUTENTICACIÓN (JWT & SESIÓN)
@@ -242,8 +443,9 @@ function renderAuthNav() {
         </button>
         <ul class="dropdown-menu dropdown-menu-end shadow">
           <li><h6 class="dropdown-header">${user.correo}</h6></li>
+          <li><a class="dropdown-item" href="cuenta.html">📦 Mi cuenta y pedidos</a></li>
           ${isAdmin ? '<li><a class="dropdown-item text-primary fw-bold" href="admin.html">⚙ Panel Admin</a></li>' : ''}
-          <li><a class="dropdown-item" href="carrito.html">Mis Compras / Carrito</a></li>
+          <li><a class="dropdown-item" href="carrito.html">🛒 Mis Compras / Carrito</a></li>
           <li><hr class="dropdown-divider"></li>
           <li><button class="dropdown-item text-danger" onclick="logout()">Cerrar Sesión</button></li>
         </ul>
@@ -815,6 +1017,8 @@ function initCartPage() {
 
       // Mostrar modal de confirmación con datos simulados
       document.getElementById("pedido-id").textContent = `#${orderConfirm.idPedido}`;
+      const trackingLink = document.getElementById("order-tracking-link");
+      if (trackingLink) trackingLink.href = `cuenta.html?pedido=${orderConfirm.idPedido}`;
       const descModal = document.querySelector("#orderModal .modal-body p");
       if (descModal) {
         descModal.innerHTML = `
@@ -841,6 +1045,651 @@ function initCartPage() {
 }
 
 // ==========================================
+// 6.1. SEGUIMIENTO DE PEDIDOS (CLIENTE Y ADMIN)
+// ==========================================
+const SIMULATED_DRIVERS = [
+  { nombre: "Carlos Mendoza", unidad: "ABC-123", rating: "4.9" },
+  { nombre: "Luis Ramírez", unidad: "EMK-458", rating: "4.8" },
+  { nombre: "Miguel Torres", unidad: "GMX-902", rating: "5.0" },
+];
+
+function renderStatusStepper(estado) {
+  const state = normalizeOrderState(estado);
+  const currentIndex = ORDER_FLOW.indexOf(state);
+
+  return ORDER_FLOW.map((key, index) => {
+    const meta = ORDER_STATUS[key];
+    let extraClass = "is-pending";
+    if (state === "CANCELADO") extraClass = "is-muted";
+    else if (index < currentIndex) extraClass = "is-done";
+    else if (index === currentIndex) extraClass = "is-current";
+
+    const dot = index < currentIndex && state !== "CANCELADO" ? "✓" : meta.icon;
+    return `
+      <div class="tracking-step ${extraClass}">
+        <span class="tracking-step-dot">${dot}</span>
+        <span class="tracking-step-label">${meta.short}</span>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderTimeline(order) {
+  const history = (order.historial && order.historial.length)
+    ? [...order.historial].reverse()
+    : [{
+        estado: normalizeOrderState(order.estado),
+        fecha: order.fechaCreacion,
+        comentario: orderStatus(order.estado).hint,
+      }];
+
+  return history.map((item, index) => {
+    const meta = orderStatus(item.estado);
+    return `
+      <li class="tracking-timeline-item tone-${meta.tone} ${index === 0 ? "is-latest" : ""}">
+        <span class="tracking-timeline-dot tone-${meta.tone}">${meta.icon}</span>
+        <div class="tracking-timeline-body">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <strong>${meta.label}${index === 0 ? ' <span class="tiny-pill">Actual</span>' : ""}</strong>
+            <small class="text-muted text-nowrap">${formatDateTime(item.fecha)}</small>
+          </div>
+          <p class="small text-muted mb-0">${escapeHtml(item.comentario || meta.hint)}</p>
+        </div>
+      </li>
+    `;
+  }).join("");
+}
+
+function renderTrackingMap(order) {
+  const state = normalizeOrderState(order.estado);
+  const meta = orderStatus(state);
+  const progress = state === "CANCELADO" ? 0 : meta.progress;
+  const vehicleLeft = 12 + Math.min(progress, 100) * 0.7;
+  const showVehicle = ["EN_CAMINO", "ENTREGADO"].includes(state);
+
+  return `
+    <div class="tracking-map ${state === "CANCELADO" ? "is-cancelled" : ""}">
+      <div class="tracking-map-grid"></div>
+      <svg class="tracking-map-route" viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M8,46 C24,20 39,56 54,32 S77,16 92,14" fill="none" stroke="rgba(245,124,0,.55)" stroke-width="2.4" stroke-dasharray="4 4" stroke-linecap="round"/>
+      </svg>
+      <span class="map-pin map-origin" title="Almacén Emark">🏭</span>
+      <span class="map-pin map-destination" title="Destino">📍</span>
+      ${showVehicle ? `<span class="map-vehicle" style="left:${vehicleLeft}%">${state === "ENTREGADO" ? "✓" : "🚚"}</span>` : ""}
+      <div class="tracking-map-caption">
+        <span class="live-dot"></span>
+        ${state === "EN_CAMINO" ? "Ruta simulada en tiempo real" : state === "ENTREGADO" ? "Recorrido completado" : "Vista previa de la ruta de entrega"}
+      </div>
+    </div>
+  `;
+}
+
+function renderDeliveryCard(order) {
+  const state = normalizeOrderState(order.estado);
+  const driver = SIMULATED_DRIVERS[Number(order.id || 0) % SIMULATED_DRIVERS.length];
+
+  if (state === "EN_CAMINO") {
+    return `
+      <div class="courier-card">
+        <div class="d-flex align-items-center gap-3">
+          <div class="courier-avatar">${driver.nombre.split(" ").map(p => p[0]).join("").slice(0, 2)}</div>
+          <div class="flex-grow-1">
+            <span class="courier-eyebrow">Tu pedido va con</span>
+            <h3 class="h6 mb-0">${driver.nombre}</h3>
+            <p class="small text-muted mb-0">Unidad ${driver.unidad} · ★ ${driver.rating}</p>
+          </div>
+          <button type="button" class="btn btn-outline-secondary btn-sm rounded-circle" title="Llamar (simulado)" onclick="showToast('Llamada simulada al conductor')">📞</button>
+        </div>
+        <div class="courier-note mt-3">
+          <span>🚚</span>
+          <div><strong>El conductor está en ruta</strong><br><span class="small text-muted">Puedes seguir el avance desde el mapa y el historial.</span></div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state === "ENTREGADO") {
+    return `
+      <div class="courier-card courier-card-delivered">
+        <div class="d-flex align-items-center gap-3">
+          <div class="courier-avatar">✓</div>
+          <div>
+            <span class="courier-eyebrow">Entrega completada</span>
+            <h3 class="h6 mb-0">Pedido recibido</h3>
+            <p class="small text-muted mb-0">${escapeHtml(order.nombreCliente || "Cliente")} · ${order.fechaEntregaEstimada ? formatDateTime(order.fechaEntregaEstimada) : "—"}</p>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state === "CANCELADO") {
+    const history = order.historial || [];
+    const last = history[history.length - 1];
+    return `
+      <div class="courier-card courier-card-cancelled">
+        <div class="d-flex align-items-center gap-3">
+          <div class="courier-avatar">✕</div>
+          <div>
+            <span class="courier-eyebrow">Pedido cancelado</span>
+            <h3 class="h6 mb-0">Sin entrega en curso</h3>
+            <p class="small text-muted mb-0">${escapeHtml(last?.comentario || orderStatus("CANCELADO").hint)}</p>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const warehouseLabel = state === "EN_PREPARACION" ? "Preparando tu pedido" : "Centro de distribución Emark";
+  return `
+    <div class="courier-card">
+      <div class="d-flex align-items-center gap-3">
+        <div class="courier-avatar">🏭</div>
+        <div>
+          <span class="courier-eyebrow">Punto de despacho</span>
+          <h3 class="h6 mb-0">${warehouseLabel}</h3>
+          <p class="small text-muted mb-0">Av. Nicolás Ayllón 1234 · Ate, Lima</p>
+        </div>
+      </div>
+      <div class="courier-note mt-3">
+        <span>📦</span>
+        <div><strong>${order.transportista || "Emark Logística"}</strong><br><span class="small text-muted">${orderStatus(state).hint}</span></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderOrderItems(order) {
+  const items = orderItemsSummary(order);
+  if (!items.length) {
+    return `<p class="small text-muted mb-0">Sin detalle de productos registrado.</p>`;
+  }
+  return items.map((item) => `
+    <div class="tracking-item-row">
+      <img src="${item.imagen}" alt="${escapeHtml(item.nombre)}" onerror="this.src='imagenes/FILTRO DE ACEITE.jpg'">
+      <div class="flex-grow-1">
+        <strong class="d-block small">${escapeHtml(item.nombre)}</strong>
+        <span class="text-muted small">${item.cantidad} × ${formatSoles(item.precioUnitario)}</span>
+      </div>
+      <span class="small fw-bold">${formatSoles(item.cantidad * item.precioUnitario)}</span>
+    </div>
+  `).join("");
+}
+
+function renderOrderSummary(order) {
+  return `
+    <div class="tracking-summary">
+      ${renderOrderItems(order)}
+      <div class="tracking-totals">
+        <div><span>Subtotal</span><span>${formatSoles(order.subtotal)}</span></div>
+        <div><span>IGV (18%)</span><span>${formatSoles(order.igv)}</span></div>
+        <div><span>Envío</span><span>${formatSoles(order.costoEnvio)}</span></div>
+        <div class="fw-bold fs-6"><span>Total</span><span>${formatSoles(order.total)}</span></div>
+      </div>
+      <div class="tracking-meta-grid mt-3">
+        <div><span>Entrega</span><strong>${order.tipoEntrega === "provincia" ? "Provincia · agencia" : "Lima · despacho local"}</strong></div>
+        <div><span>Dirección</span><strong>${escapeHtml(order.direccion || "Por coordinar")}</strong></div>
+        <div><span>Pago</span><strong>${escapeHtml((order.metodoPago || "—").toUpperCase())}</strong></div>
+        <div><span>Documento</span><strong>${escapeHtml(order.documentoCliente || "—")}</strong></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderTrackingContent(order, options = {}) {
+  const state = normalizeOrderState(order.estado);
+  const meta = orderStatus(state);
+  const progress = state === "CANCELADO" ? 0 : meta.progress;
+  const title = state === "ENTREGADO" ? "Entregado" : "Entrega estimada";
+
+  return `
+    <div class="tracking-hero tone-${meta.tone}">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+          <span class="tracking-live ${state === "EN_CAMINO" ? "is-live" : ""}">
+            <span class="pulse"></span> Seguimiento simulado
+          </span>
+          <h2 class="tracking-state-title">${meta.icon} ${meta.label}</h2>
+          <p class="tracking-state-hint mb-0">${meta.hint}</p>
+        </div>
+        <div class="tracking-eta-card">
+          <span>${title}</span>
+          <strong>${formatDateTime(order.fechaEntregaEstimada)}</strong>
+          <small>Código ${escapeHtml(order.codigoSeguimiento || "—")}</small>
+        </div>
+      </div>
+      <div class="tracking-progress mt-4">
+        <div class="tracking-progress-bar tone-${meta.tone}" style="width:${progress}%"></div>
+      </div>
+      <div class="tracking-steps mt-3">${renderStatusStepper(state)}</div>
+    </div>
+
+    <div class="row g-4 mt-1 mx-0">
+      <div class="col-lg-7">
+        ${renderTrackingMap(order)}
+        <div class="tracking-section mt-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3 class="h6 mb-0">Historial de la entrega</h3>
+            <span class="small text-muted">${(order.historial || []).length || 1} actualización(es)</span>
+          </div>
+          <ul class="tracking-timeline">${renderTimeline(order)}</ul>
+        </div>
+      </div>
+      <div class="col-lg-5">
+        ${renderDeliveryCard(order)}
+        <div class="tracking-section mt-4">
+          <h3 class="h6 mb-3">Resumen del pedido</h3>
+          ${renderOrderSummary(order)}
+        </div>
+        ${options.admin ? `
+          <div class="tracking-section mt-4">
+            <h3 class="h6 mb-3">Datos del cliente</h3>
+            <div class="tracking-client-grid">
+              <div><span>Cliente</span><strong>${escapeHtml(order.nombreCliente || "—")}</strong></div>
+              <div><span>Documento</span><strong>${escapeHtml(order.documentoCliente || "—")}</strong></div>
+              <div><span>Pedido creado</span><strong>${formatDateTime(order.fechaCreacion)}</strong></div>
+              <div><span>Transportista</span><strong>${escapeHtml(order.transportista || "—")}</strong></div>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    </div>
+
+    ${options.admin ? "" : `
+      <div class="tracking-actions mt-4">
+        <button type="button" class="btn btn-outline-secondary" data-refresh-order>↻ Actualizar seguimiento</button>
+        ${canClientCancel(order) ? `<button type="button" class="btn btn-outline-danger" data-cancel-order>Cancelar pedido</button>` : ""}
+      </div>
+    `}
+  `;
+}
+
+// ---------- Modal de cancelación reutilizable ----------
+let cancelModalOrder = null;
+let cancelModalCallback = null;
+
+function ensureCancelOrderModalInDOM() {
+  if (document.getElementById("cancelOrderModal")) return;
+
+  const html = `
+    <div class="modal fade" id="cancelOrderModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+          <form id="form-cancel-order">
+            <div class="modal-header border-0 pb-0">
+              <div>
+                <span class="text-danger fw-semibold small text-uppercase">Cancelar pedido</span>
+                <h2 class="h5 mb-0">Pedido <span id="cancel-order-target">#</span></h2>
+              </div>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+              <div class="alert alert-warning small py-2">
+                El stock de los repuestos volverá al inventario. Esta acción no se puede deshacer.
+              </div>
+              <label class="form-label small fw-semibold" for="cancel-order-reason">Motivo</label>
+              <select class="form-select mb-3" id="cancel-order-reason">
+                ${ORDER_CANCEL_REASONS.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("")}
+              </select>
+              <label class="form-label small fw-semibold" for="cancel-order-detail">Detalle adicional (opcional)</label>
+              <textarea class="form-control" id="cancel-order-detail" rows="2" placeholder="Cuéntanos qué ocurrió..."></textarea>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Conservar pedido</button>
+              <button type="submit" class="btn btn-danger" id="btn-confirm-cancel-order">Confirmar cancelación</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.insertAdjacentHTML("beforeend", html);
+
+  document.getElementById("form-cancel-order").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!cancelModalOrder) return;
+    const reason = document.getElementById("cancel-order-reason").value;
+    const detail = document.getElementById("cancel-order-detail").value.trim();
+    const motivo = detail ? `${reason} - ${detail}` : reason;
+    const btn = document.getElementById("btn-confirm-cancel-order");
+    const order = cancelModalOrder;
+
+    try {
+      btn.disabled = true;
+      btn.textContent = "Cancelando...";
+      await cancelOrderInAPI(order.id, motivo);
+      const modalEl = document.getElementById("cancelOrderModal");
+      const modal = bootstrap.Modal.getInstance(modalEl);
+      if (modal) {
+        await new Promise((resolve) => {
+          modalEl.addEventListener("hidden.bs.modal", resolve, { once: true });
+          modal.hide();
+        });
+      }
+      cancelModalOrder = null;
+      showToast(`Pedido #${order.id} cancelado. Stock devuelto al inventario.`);
+      const callback = cancelModalCallback;
+      cancelModalCallback = null;
+      if (callback) await callback();
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Confirmar cancelación";
+    }
+  });
+}
+
+function openCancelOrderModal(order, callback) {
+  ensureCancelOrderModalInDOM();
+  cancelModalOrder = order;
+  cancelModalCallback = callback || null;
+  document.getElementById("cancel-order-target").textContent = `#${order.id} · ${formatSoles(order.total)}`;
+  document.getElementById("cancel-order-reason").value = ORDER_CANCEL_REASONS[0];
+  document.getElementById("cancel-order-detail").value = "";
+  bootstrap.Modal.getOrCreateInstance(document.getElementById("cancelOrderModal")).show();
+}
+
+function hideModalIfOpen(id) {
+  return new Promise((resolve) => {
+    const el = document.getElementById(id);
+    const instance = el ? bootstrap.Modal.getInstance(el) : null;
+    if (instance && el.classList.contains("show")) {
+      el.addEventListener("hidden.bs.modal", resolve, { once: true });
+      instance.hide();
+    } else {
+      resolve();
+    }
+  });
+}
+
+function requestCancelOrder(order, onDone) {
+  (async () => {
+    await hideModalIfOpen("trackingModal");
+    await hideModalIfOpen("adminOrderModal");
+    openCancelOrderModal(order, onDone);
+  })();
+}
+
+// ---------- VISTA: MI CUENTA ----------
+let cuentaOrders = [];
+let accountFilter = "TODOS";
+let accountSearch = "";
+let currentTrackingOrder = null;
+
+function renderAccountProfile(user) {
+  const initials = (user.nombre || "U").split(" ").filter(Boolean).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
+  const avatar = document.getElementById("account-avatar");
+  if (avatar) avatar.textContent = initials || "U";
+  const name = document.getElementById("account-name");
+  if (name) name.textContent = user.nombre || "Cliente Emark";
+  const email = document.getElementById("account-email");
+  if (email) email.textContent = user.correo || "";
+  const role = document.getElementById("account-role");
+  if (role) role.textContent = user.rol === "ROLE_ADMINISTRADOR" ? "Administrador" : "Cliente / Comprador";
+}
+
+function renderAccountStats() {
+  const active = cuentaOrders.filter((o) => !["ENTREGADO", "CANCELADO"].includes(normalizeOrderState(o.estado))).length;
+  const delivered = cuentaOrders.filter((o) => normalizeOrderState(o.estado) === "ENTREGADO").length;
+  const spent = cuentaOrders
+    .filter((o) => normalizeOrderState(o.estado) !== "CANCELADO")
+    .reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+  const setText = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  };
+  setText("account-stat-total", cuentaOrders.length);
+  setText("account-stat-active", active);
+  setText("account-stat-delivered", delivered);
+  setText("account-stat-spent", formatSoles(spent));
+
+  document.querySelectorAll("[data-order-filter]").forEach((btn) => {
+    const filter = btn.getAttribute("data-order-filter");
+    const count = filter === "TODOS"
+      ? cuentaOrders.length
+      : filter === "EN_CURSO"
+        ? active
+        : filter === "ENTREGADO"
+          ? delivered
+          : cuentaOrders.filter((o) => normalizeOrderState(o.estado) === filter).length;
+    const badge = btn.querySelector("[data-filter-count]");
+    if (badge) badge.textContent = count;
+    btn.classList.toggle("active", filter === accountFilter);
+  });
+}
+
+function renderOrderCard(order) {
+  const state = normalizeOrderState(order.estado);
+  const meta = orderStatus(state);
+  const items = orderItemsSummary(order);
+  const count = orderItemCount(order);
+  const thumbs = items.slice(0, 3).map((item) => `
+    <img src="${item.imagen}" alt="${escapeHtml(item.nombre)}" onerror="this.src='imagenes/FILTRO DE ACEITE.jpg'">
+  `).join("");
+  const extra = items.length > 3 ? `<span class="order-thumb-more">+${items.length - 3}</span>` : "";
+  const progress = state === "CANCELADO" ? 0 : meta.progress;
+  const cancelledDate = state === "CANCELADO" && Array.isArray(order.historial) && order.historial.length
+    ? order.historial[order.historial.length - 1].fechaCambio
+    : null;
+
+  return `
+    <article class="order-card" data-order-card="${order.id}">
+      <div class="order-card-head">
+        <div class="d-flex align-items-start gap-3">
+          <div class="order-icon tone-${meta.tone}">${meta.icon}</div>
+          <div>
+            <div class="d-flex align-items-center flex-wrap gap-2">
+              <h3 class="h6 mb-0">Pedido #${order.id}</h3>
+              <span class="order-status tone-${meta.tone}">${meta.label}</span>
+            </div>
+            <p class="small text-muted mb-1">${formatShortDate(order.fechaCreacion)} · ${count} artículo(s) · ${order.tipoEntrega === "provincia" ? "Provincia" : "Lima local"}</p>
+            <span class="small text-muted">Código: ${escapeHtml(order.codigoSeguimiento || "—")}</span>
+          </div>
+        </div>
+        <div class="text-end order-card-price">
+          <strong>${formatSoles(order.total)}</strong>
+          <span class="d-block small text-muted">${state === "ENTREGADO" ? "Completado" : state === "CANCELADO" ? "Reembolso simulado" : "Pago simulado"}</span>
+        </div>
+      </div>
+      ${state === "CANCELADO" ? "" : `<div class="order-progress"><div class="tone-${meta.tone}" style="width:${progress}%"></div></div>`}
+      <div class="order-card-body">
+        <div class="order-thumbs">${thumbs}${extra}</div>
+        <div class="order-card-info">
+          <span>${state === "ENTREGADO" ? "Entregado el" : state === "CANCELADO" ? "Cancelado el" : "Entrega estimada"}</span>
+          <strong>${formatDateTime(state === "CANCELADO" && cancelledDate ? cancelledDate : order.fechaEntregaEstimada)}</strong>
+          <small>${escapeHtml(order.direccion || "Dirección por coordinar")}</small>
+        </div>
+      </div>
+      <div class="order-card-actions">
+        <button type="button" class="btn btn-emark btn-sm" data-track="${order.id}">
+          ${state === "EN_CAMINO" ? "Seguir pedido" : "Ver seguimiento"}
+        </button>
+        ${canClientCancel(order) ? `<button type="button" class="btn btn-outline-danger btn-sm" data-cancel="${order.id}">Cancelar pedido</button>` : ""}
+      </div>
+    </article>
+  `;
+}
+
+function bindTrackingActions(order) {
+  const container = document.getElementById("tracking-content");
+  if (!container) return;
+
+  container.querySelectorAll("[data-refresh-order]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "Actualizando...";
+      try {
+        const updated = await fetchOrderFromAPI(order.id);
+        currentTrackingOrder = updated;
+        cuentaOrders = cuentaOrders.map((o) => (o.id === updated.id ? updated : o));
+        renderAccountStats();
+        renderAccountOrders();
+        container.innerHTML = renderTrackingContent(updated);
+        bindTrackingActions(updated);
+        showToast("Seguimiento actualizado");
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "↻ Actualizar seguimiento";
+      }
+    });
+  });
+
+  container.querySelectorAll("[data-cancel-order]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      requestCancelOrder(order, async () => {
+        await reloadAccountOrders();
+        const updated = cuentaOrders.find((o) => o.id === order.id);
+        if (updated) openTrackingModal(updated.id);
+      });
+    });
+  });
+}
+
+function openTrackingModal(orderId) {
+  const order = cuentaOrders.find((o) => o.id === Number(orderId));
+  if (!order) {
+    showToast("No encontramos ese pedido");
+    return;
+  }
+  currentTrackingOrder = order;
+  const title = document.getElementById("tracking-order-title");
+  if (title) title.textContent = `Seguimiento del pedido #${order.id}`;
+  const subtitle = document.getElementById("tracking-order-subtitle");
+  if (subtitle) subtitle.textContent = `${order.nombreCliente || "Cliente"} · ${formatSoles(order.total)}`;
+  const content = document.getElementById("tracking-content");
+  if (content) {
+    content.innerHTML = renderTrackingContent(order);
+    bindTrackingActions(order);
+  }
+  const modalEl = document.getElementById("trackingModal");
+  if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+}
+
+function renderAccountOrders() {
+  const container = document.getElementById("account-orders");
+  if (!container) return;
+
+  if (!cuentaOrders.length) {
+    container.innerHTML = `
+      <div class="account-empty">
+        <div class="account-empty-icon">📦</div>
+        <h3 class="h5">Todavía no tienes pedidos</h3>
+        <p class="text-muted">Cuando compres un repuesto podrás seguir su entrega paso a paso desde aquí.</p>
+        <a href="catalogo.html" class="btn btn-emark">Explorar catálogo</a>
+      </div>
+    `;
+    return;
+  }
+
+  const q = accountSearch.toLowerCase().trim();
+  const filtered = cuentaOrders.filter((order) => {
+    const state = normalizeOrderState(order.estado);
+    const matchesFilter =
+      accountFilter === "TODOS" ||
+      (accountFilter === "EN_CURSO" && !["ENTREGADO", "CANCELADO"].includes(state)) ||
+      state === accountFilter;
+    const matchesSearch = !q ||
+      String(order.id).includes(q) ||
+      (order.codigoSeguimiento || "").toLowerCase().includes(q) ||
+      (order.nombreCliente || "").toLowerCase().includes(q);
+    return matchesFilter && matchesSearch;
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = `<div class="account-empty"><p class="text-muted mb-0">No hay pedidos que coincidan con el filtro.</p></div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(renderOrderCard).join("");
+
+  container.querySelectorAll("[data-track]").forEach((btn) => {
+    btn.addEventListener("click", () => openTrackingModal(btn.getAttribute("data-track")));
+  });
+  container.querySelectorAll("[data-cancel]").forEach((btn) => {
+    const order = cuentaOrders.find((o) => o.id === Number(btn.getAttribute("data-cancel")));
+    if (!order) return;
+    btn.addEventListener("click", () => {
+      requestCancelOrder(order, async () => {
+        await reloadAccountOrders();
+        const updated = cuentaOrders.find((o) => o.id === order.id);
+        if (updated) openTrackingModal(updated.id);
+      });
+    });
+  });
+}
+
+async function reloadAccountOrders() {
+  try {
+    cuentaOrders = await fetchMyOrders();
+    renderAccountStats();
+    renderAccountOrders();
+    return cuentaOrders;
+  } catch (err) {
+    showToast(err.message);
+    return cuentaOrders;
+  }
+}
+
+async function initCuentaPage() {
+  const user = getCurrentUser();
+  const gate = document.getElementById("account-login-gate");
+  const content = document.getElementById("account-content");
+
+  if (!user) {
+    gate?.classList.remove("d-none");
+    content?.classList.add("d-none");
+    document.getElementById("btn-account-login")?.addEventListener("click", () => {
+      new bootstrap.Modal(document.getElementById("authModal")).show();
+    });
+    return;
+  }
+
+  gate?.classList.add("d-none");
+  content?.classList.remove("d-none");
+  renderAccountProfile(user);
+  renderAccountStats();
+
+  try {
+    const [, orders] = await Promise.all([fetchProductsFromAPI(), fetchMyOrders()]);
+    cuentaOrders = orders || [];
+  } catch (err) {
+    showToast(err.message);
+    cuentaOrders = [];
+  }
+
+  renderAccountStats();
+  renderAccountOrders();
+
+  document.querySelectorAll("[data-order-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      accountFilter = btn.getAttribute("data-order-filter");
+      renderAccountStats();
+      renderAccountOrders();
+    });
+  });
+
+  document.getElementById("account-order-search")?.addEventListener("input", (e) => {
+    accountSearch = e.target.value;
+    renderAccountOrders();
+  });
+
+  document.getElementById("btn-account-refresh")?.addEventListener("click", async () => {
+    await reloadAccountOrders();
+    showToast("Pedidos actualizados");
+  });
+
+  const params = new URLSearchParams(window.location.search);
+  const openId = Number(params.get("pedido"));
+  if (openId) {
+    setTimeout(() => openTrackingModal(openId), 450);
+  }
+}
+
+// ==========================================
 // 7. VISTA: PANEL ADMINISTRADOR (CRUD)
 // ==========================================
 async function initAdminPage() {
@@ -853,6 +1702,8 @@ async function initAdminPage() {
 
   const infoEl = document.getElementById("admin-user-info");
   if (infoEl) infoEl.textContent = `Sesión: ${user.nombre} (${user.correo})`;
+
+  initAdminOrdersPanel();
 
   const tbody = document.getElementById("admin-product-tbody");
   const countEl = document.getElementById("admin-product-count");
@@ -1009,7 +1860,215 @@ async function initAdminPage() {
   loadAdminProducts();
 }
 
-// Búsqueda en el Header
+// ==========================================
+// 7.1. ADMINISTRACIÓN DE PEDIDOS Y ENTREGAS
+// ==========================================
+let adminOrders = [];
+let adminOrdersFilter = "TODOS";
+let adminOrdersSearch = "";
+let adminSelectedOrder = null;
+
+async function initAdminOrdersPanel() {
+  const tbody = document.getElementById("admin-orders-tbody");
+  if (!tbody) return;
+
+  const modalEl = document.getElementById("adminOrderModal");
+  const modal = modalEl ? new bootstrap.Modal(modalEl) : null;
+  const stateSelect = document.getElementById("admin-order-state");
+  const commentInput = document.getElementById("admin-order-comment");
+  const saveBtn = document.getElementById("btn-admin-save-order");
+  const cancelBtn = document.getElementById("btn-admin-cancel-order");
+  const filterSelect = document.getElementById("admin-order-filter");
+  const searchInput = document.getElementById("admin-order-search");
+  const refreshBtn = document.getElementById("btn-admin-refresh-orders");
+
+  stateSelect.innerHTML = ORDER_FLOW
+    .map((key) => `<option value="${key}">${ORDER_STATUS[key].icon} ${ORDER_STATUS[key].label}</option>`)
+    .join("");
+
+  function setText(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  }
+
+  function renderAdminOrderStats() {
+    const active = adminOrders.filter((o) => !["ENTREGADO", "CANCELADO"].includes(normalizeOrderState(o.estado))).length;
+    const delivered = adminOrders.filter((o) => normalizeOrderState(o.estado) === "ENTREGADO").length;
+    const cancelled = adminOrders.filter((o) => normalizeOrderState(o.estado) === "CANCELADO").length;
+    const sales = adminOrders
+      .filter((o) => normalizeOrderState(o.estado) !== "CANCELADO")
+      .reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+    setText("admin-stat-orders", adminOrders.length);
+    setText("admin-stat-active", active);
+    setText("admin-stat-delivered", delivered);
+    setText("admin-stat-cancelled", cancelled);
+    setText("admin-stat-sales", formatSoles(sales));
+    setText("admin-order-count", adminOrders.length);
+    setText("admin-order-badge", active);
+  }
+
+  function renderAdminOrdersTable() {
+    const q = adminOrdersSearch.toLowerCase().trim();
+    const filtered = adminOrders.filter((order) => {
+      const state = normalizeOrderState(order.estado);
+      const matchesFilter =
+        adminOrdersFilter === "TODOS" ||
+        (adminOrdersFilter === "EN_CURSO" && !["ENTREGADO", "CANCELADO"].includes(state)) ||
+        state === adminOrdersFilter;
+      const matchesSearch = !q ||
+        String(order.id).includes(q) ||
+        (order.codigoSeguimiento || "").toLowerCase().includes(q) ||
+        (order.nombreCliente || "").toLowerCase().includes(q) ||
+        (order.documentoCliente || "").toLowerCase().includes(q);
+      return matchesFilter && matchesSearch;
+    });
+
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted">No hay pedidos que coincidan con los filtros.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map((order) => {
+      const state = normalizeOrderState(order.estado);
+      const meta = orderStatus(state);
+      return `
+        <tr>
+          <td>
+            <strong>#${order.id}</strong><br>
+            <small class="text-muted">${escapeHtml(order.codigoSeguimiento || "—")}</small>
+          </td>
+          <td>
+            <strong class="small">${escapeHtml(order.nombreCliente || "—")}</strong><br>
+            <small class="text-muted">${escapeHtml(order.documentoCliente || "—")}</small>
+          </td>
+          <td class="small">
+            ${order.tipoEntrega === "provincia" ? "Provincia" : "Lima local"}<br>
+            <small class="text-muted">${escapeHtml(order.transportista || "—")}</small>
+          </td>
+          <td class="fw-bold">${formatSoles(order.total)}</td>
+          <td style="min-width: 150px;">
+            <span class="order-status tone-${meta.tone}">${meta.icon} ${meta.short}</span>
+            <div class="admin-mini-progress mt-2"><div class="tone-${meta.tone}" style="width:${state === "CANCELADO" ? 0 : meta.progress}%"></div></div>
+          </td>
+          <td class="text-end text-nowrap">
+            <button type="button" class="btn btn-sm btn-outline-primary" data-admin-order="${order.id}">Gestionar</button>
+            ${canAdminCancel(order) ? `<button type="button" class="btn btn-sm btn-outline-danger ms-1" data-admin-cancel="${order.id}">Cancelar</button>` : ""}
+          </td>
+        </tr>
+      `;
+    }).join("");
+
+    tbody.querySelectorAll("[data-admin-order]").forEach((btn) => {
+      btn.addEventListener("click", () => openAdminOrder(Number(btn.getAttribute("data-admin-order"))));
+    });
+    tbody.querySelectorAll("[data-admin-cancel]").forEach((btn) => {
+      const order = adminOrders.find((o) => o.id === Number(btn.getAttribute("data-admin-cancel")));
+      if (!order) return;
+      btn.addEventListener("click", () => {
+        requestCancelOrder(order, async () => {
+          await loadAdminOrders();
+        });
+      });
+    });
+  }
+
+  function renderAdminOrderDetail(order) {
+    const detail = document.getElementById("admin-order-detail");
+    if (!detail) return;
+    detail.innerHTML = renderTrackingContent(order, { admin: true });
+    const title = document.getElementById("admin-order-title");
+    if (title) title.textContent = `Pedido #${order.id}`;
+    const subtitle = document.getElementById("admin-order-subtitle");
+    if (subtitle) subtitle.textContent = `${order.nombreCliente || "Cliente"} · ${order.codigoSeguimiento || "Sin código"}`;
+    if (stateSelect) stateSelect.value = normalizeOrderState(order.estado);
+    if (commentInput) commentInput.value = "";
+    if (saveBtn) {
+      saveBtn.disabled = normalizeOrderState(order.estado) === "CANCELADO";
+      saveBtn.textContent = "Actualizar estado";
+    }
+    if (cancelBtn) cancelBtn.disabled = !canAdminCancel(order);
+  }
+
+  function openAdminOrder(id) {
+    const order = adminOrders.find((o) => o.id === Number(id));
+    if (!order) return;
+    adminSelectedOrder = order;
+    renderAdminOrderDetail(order);
+    if (modal) modal.show();
+  }
+
+  async function loadAdminOrders() {
+    try {
+      adminOrders = await fetchAllOrdersFromAPI();
+      renderAdminOrderStats();
+      renderAdminOrdersTable();
+      const badge = document.getElementById("admin-order-badge");
+      if (badge) badge.textContent = adminOrders.filter((o) => !["ENTREGADO", "CANCELADO"].includes(normalizeOrderState(o.estado))).length;
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-danger">${escapeHtml(err.message)}</td></tr>`;
+      showToast(err.message);
+    }
+  }
+
+  filterSelect?.addEventListener("change", () => {
+    adminOrdersFilter = filterSelect.value;
+    renderAdminOrdersTable();
+  });
+  searchInput?.addEventListener("input", () => {
+    adminOrdersSearch = searchInput.value;
+    renderAdminOrdersTable();
+  });
+  refreshBtn?.addEventListener("click", async () => {
+    await loadAdminOrders();
+    showToast("Pedidos actualizados");
+  });
+
+  saveBtn?.addEventListener("click", async () => {
+    if (!adminSelectedOrder) return;
+    const nuevoEstado = stateSelect.value;
+    if (nuevoEstado === normalizeOrderState(adminSelectedOrder.estado)) {
+      showToast("Selecciona un estado diferente al actual");
+      return;
+    }
+    try {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Guardando...";
+      const updated = await updateOrderStateInAPI(adminSelectedOrder.id, nuevoEstado, commentInput?.value.trim());
+      adminOrders = adminOrders.map((o) => (o.id === updated.id ? updated : o));
+      adminSelectedOrder = updated;
+      renderAdminOrderStats();
+      renderAdminOrdersTable();
+      renderAdminOrderDetail(updated);
+      showToast(`Pedido #${updated.id} actualizado a "${orderStatus(updated.estado).label}"`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Actualizar estado";
+      }
+    }
+  });
+
+  cancelBtn?.addEventListener("click", () => {
+    if (!adminSelectedOrder) return;
+    const order = adminSelectedOrder;
+    requestCancelOrder(order, async () => {
+      await loadAdminOrders();
+      openAdminOrder(order.id);
+    });
+  });
+
+  document.querySelector('[data-bs-target="#tab-pedidos"]')?.addEventListener("shown.bs.tab", () => {
+    loadAdminOrders();
+  });
+
+  if (!productos.length) {
+    await fetchProductsFromAPI();
+  }
+  await loadAdminOrders();
+}
 function initHeaderSearch() {
   document.querySelectorAll("[data-header-search]").forEach((f) => {
     f.addEventListener("submit", (e) => {
@@ -1034,5 +2093,6 @@ document.addEventListener("DOMContentLoaded", () => {
   if (page === "home") initHomeFeatured();
   if (page === "catalog") initCatalogPage();
   if (page === "cart") initCartPage();
+  if (page === "account") initCuentaPage();
   if (page === "admin") initAdminPage();
 });

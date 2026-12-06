@@ -1,6 +1,7 @@
 -- Esquema de base de datos para Emark GM (PostgreSQL)
 
 DROP TABLE IF EXISTS detalle_pedidos CASCADE;
+DROP TABLE IF EXISTS pedido_estados CASCADE;
 DROP TABLE IF EXISTS pedidos CASCADE;
 DROP TABLE IF EXISTS productos CASCADE;
 DROP TABLE IF EXISTS categorias CASCADE;
@@ -51,11 +52,23 @@ CREATE TABLE IF NOT EXISTS pedidos (
     subtotal NUMERIC(12, 2) NOT NULL,
     igv NUMERIC(12, 2) NOT NULL,
     total NUMERIC(12, 2) NOT NULL,
-    estado VARCHAR(50) NOT NULL DEFAULT 'COMPLETADO',
-    fecha_creacion TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    estado VARCHAR(50) NOT NULL DEFAULT 'PENDIENTE',
+    fecha_creacion TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    codigo_seguimiento VARCHAR(50),
+    transportista VARCHAR(100),
+    fecha_entrega_estimada TIMESTAMP WITHOUT TIME ZONE
 );
 
--- 5. Tabla de Detalles de Pedido
+-- 5. Historial / línea de tiempo de estados del pedido
+CREATE TABLE IF NOT EXISTS pedido_estados (
+    id BIGSERIAL PRIMARY KEY,
+    pedido_id BIGINT NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+    estado VARCHAR(50) NOT NULL,
+    comentario TEXT,
+    fecha TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 6. Tabla de Detalles de Pedido
 CREATE TABLE IF NOT EXISTS detalle_pedidos (
     id BIGSERIAL PRIMARY KEY,
     pedido_id BIGINT NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
@@ -67,3 +80,4 @@ CREATE TABLE IF NOT EXISTS detalle_pedidos (
 CREATE INDEX IF NOT EXISTS idx_productos_categoria ON productos(categoria_id);
 CREATE INDEX IF NOT EXISTS idx_pedidos_usuario ON pedidos(usuario_id);
 CREATE INDEX IF NOT EXISTS idx_detalle_pedidos_pedido ON detalle_pedidos(pedido_id);
+CREATE INDEX IF NOT EXISTS idx_pedido_estados_pedido ON pedido_estados(pedido_id);

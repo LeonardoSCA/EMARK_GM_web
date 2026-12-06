@@ -103,11 +103,23 @@ EMARK_GM_web/
 │   │   │   │       ├── ServicioPedido.java / ServicioPedidoImpl.java
 │   │   │   │       └── ServicioJwt.java / ServicioJwtImpl.java
 │   │   │   │
+│   │   │   ├── monitoreo/                    # MONITOREO (transversal)
+│   │   │   │   ├── MetricasSistema.java / MetricasSistemaImpl.java   # Métricas Micrometer
+│   │   │   │   ├── IndicadorSaludSistema.java # Health indicator propio
+│   │   │   │   └── EstadoBackup.java          # Estado del último backup
+│   │   │   │
+│   │   │   ├── mantenimiento/                # MANTENIMIENTO (transversal)
+│   │   │   │   ├── ConfiguracionTareas.java   # @EnableScheduling + pool de hilos
+│   │   │   │   ├── TareasProgramadas.java     # Cron jobs (backup, limpieza, stock, reportes)
+│   │   │   │   ├── ServicioBackup.java / ServicioBackupImpl.java
+│   │   │   │   ├── ServicioMantenimiento.java / ServicioMantenimientoImpl.java
+│   │   │   │   └── ResultadoBackup.java
+│   │   │   │
 │   │   │   └── vista/                       # [V] VISTA
 │   │   │       └── ConfiguracionVista.java    # Publica los recursos de interfaz en la raíz web
 │   │   │
 │   │   └── resources/
-│   │       ├── application.properties        # Configuración de base de datos y JWT
+│   │       ├── application.properties        # Configuración de BD, JWT, logs, Actuator y cron
 │   │       ├── schema.sql                    # Definición DDL de tablas e índices
 │   │       ├── data.sql                      # Semilla de datos iniciales (Admin, Cliente, Catálogo)
 │   │       │
@@ -152,6 +164,73 @@ Los archivos `.html` también siguen accesibles por su nombre directo (`/catalog
 | `POST` | `/api/pedidos` | Checkout: registra el pedido y descuenta stock | Autenticado |
 | `GET` | `/api/pedidos/mis-pedidos` | Pedidos del usuario en sesión | Autenticado |
 | `GET` | `/api/pedidos` | Listado completo de pedidos | Autenticado |
+| `GET` | `/actuator/health` | Salud del sistema y de PostgreSQL | Público (detalles solo admin) |
+| `GET` | `/actuator/metrics` | Catálogo de métricas Micrometer | Solo `ROLE_ADMINISTRADOR` |
+| `GET` | `/actuator/prometheus` | Métricas en formato Prometheus | Público (scraper) |
+| `GET` | `/api/mantenimiento/estado` | Estado operativo, backups y métricas | Solo `ROLE_ADMINISTRADOR` |
+| `POST` | `/api/mantenimiento/backup` | Ejecuta un backup manual | Solo `ROLE_ADMINISTRADOR` |
+| `POST` | `/api/mantenimiento/reporte` | Genera un reporte de métricas | Solo `ROLE_ADMINISTRADOR` |
+| `POST` | `/api/mantenimiento/limpieza` | Ejecuta la retención de logs/backups | Solo `ROLE_ADMINISTRADOR` |
+
+---
+
+## 📈 Monitoreo
+
+El sistema implementa observabilidad en tres frentes:
+
+1. **Logs estructurados** en `logs/emark-gm.log` (formato ECS JSON), con rotación de 10 MB y retención de 30 días. Cada petición recibe un `X-Correlation-ID` que se propaga por MDC y aparece en todos los logs.
+2. **Spring Boot Actuator + Micrometer**, con endpoints de salud y métricas, y métricas de negocio propias (`emark.pedidos.*`, `emark.autenticacion.*`, `emark.inventario.*`, `emark.backups.*`).
+3. **Prometheus + Grafana** opcionales mediante `docker-compose.monitoreo.yml`, con dashboard listo para importar.
+
+```bash
+# Verificar salud
+curl http://localhost:8080/actuator/health
+
+# Ver métricas de negocio (requiere JWT de administrador)
+curl -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/actuator/metrics/emark.pedidos.creados
+
+# Levantar Prometheus + Grafana
+docker compose -f docker-compose.monitoreo.yml up -d
+```
+
+- Plan completo: [`docs/PLAN_MONITOREO.md`](docs/PLAN_MONITOREO.md)
+- Configuración de Prometheus: [`docs/monitoreo/prometheus.yml`](docs/monitoreo/prometheus.yml)
+- Dashboard de Grafana: [`docs/monitoreo/grafana-dashboard.json`](docs/monitoreo/grafana-dashboard.json)
+- Script de verificación: [`scripts/monitoreo.ps1`](scripts/monitoreo.ps1)
+
+---
+
+## 🔧 Mantenimiento
+
+Cron jobs implementados con `@Scheduled` (zona `America/Lima`, pool dedicado de 4 hilos):
+
+| Tarea | Cron por defecto | Propósito |
+| :--- | :--- | :--- |
+| Backup PostgreSQL | `0 0 2 * * *` | `pg_dump` + checksum SHA-256 + metadatos + retención |
+| Limpieza | `0 30 3 * * *` | Elimina logs y backups fuera de retención |
+| Stock bajo | `0 0 8 * * *` | Detecta productos con stock ≤ 5 y actualiza métricas |
+| Reporte de métricas | `0 0 * * * *` | Genera `logs/metricas/metricas_*.json` |
+
+Scripts operativos:
+
+```powershell
+# Backup manual (Windows)
+$env:PGPASSWORD = "1234"
+.\scripts\backup.ps1
+
+# Restauración (verificar antes el checksum)
+.\scripts\restore.ps1 -BackupFile ".\backups\emark_gm_20261205_020000.dump" -Force
+```
+
+```bash
+# Backup y restauración (Linux/macOS)
+PGPASSWORD=1234 ./scripts/backup.sh
+PGPASSWORD=1234 ./scripts/restore.sh backups/emark_gm_20261205_020000.dump --force
+```
+
+- Plan completo y procedimientos: [`docs/PLAN_MANTENIMIENTO.md`](docs/PLAN_MANTENIMIENTO.md)
+- Scripts: [`scripts/`](scripts/)
 
 ---
 

@@ -34,4 +34,14 @@ public class ControladorVista {
     public String panelAdmin() {
         return "forward:/admin.html";
     }
+
+    @GetMapping("/mi-cuenta")
+    public String miCuenta() {
+        return "forward:/cuenta.html";
+    }
+
+    @GetMapping("/privacidad")
+    public String privacidad() {
+        return "forward:/privacidad.html";
+    }
 }

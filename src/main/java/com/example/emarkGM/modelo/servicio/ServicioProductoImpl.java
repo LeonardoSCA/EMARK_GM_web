@@ -3,6 +3,9 @@ package com.example.emarkGM.modelo.servicio;
 import com.example.emarkGM.modelo.solicitud.SolicitudProducto;
 import com.example.emarkGM.modelo.entidad.Producto;
 import com.example.emarkGM.modelo.repositorio.RepositorioProducto;
+import com.example.emarkGM.mantenimiento.ServicioMantenimiento;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -12,10 +15,15 @@ import java.util.Optional;
 @Service
 public class ServicioProductoImpl implements ServicioProducto {
 
-    private final RepositorioProducto repositorioProducto;
+    private static final Logger log = LoggerFactory.getLogger(ServicioProductoImpl.class);
 
-    public ServicioProductoImpl(RepositorioProducto repositorioProducto) {
+    private final RepositorioProducto repositorioProducto;
+    private final ServicioMantenimiento servicioMantenimiento;
+
+    public ServicioProductoImpl(RepositorioProducto repositorioProducto,
+                                ServicioMantenimiento servicioMantenimiento) {
         this.repositorioProducto = repositorioProducto;
+        this.servicioMantenimiento = servicioMantenimiento;
     }
 
     @Override
@@ -57,7 +65,11 @@ public class ServicioProductoImpl implements ServicioProducto {
                 solicitud.getDescripcion(),
                 solicitud.getEspecificaciones()
         );
-        return repositorioProducto.save(producto);
+        Producto productoGuardado = repositorioProducto.save(producto);
+        log.info("Producto creado id={} nombre={} stock={}",
+                productoGuardado.getId(), productoGuardado.getNombre(), productoGuardado.getStock());
+        actualizarIndicadoresInventario();
+        return productoGuardado;
     }
 
     @Override
@@ -75,11 +87,25 @@ public class ServicioProductoImpl implements ServicioProducto {
         existente.setDescripcion(solicitud.getDescripcion());
         existente.setEspecificaciones(solicitud.getEspecificaciones());
 
-        return repositorioProducto.save(existente);
+        Producto productoGuardado = repositorioProducto.save(existente);
+        log.info("Producto actualizado id={} nombre={} stock={}",
+                productoGuardado.getId(), productoGuardado.getNombre(), productoGuardado.getStock());
+        actualizarIndicadoresInventario();
+        return productoGuardado;
     }
 
     @Override
     public void eliminar(Long id) {
         repositorioProducto.deleteById(id);
+        log.warn("Producto eliminado id={}", id);
+        actualizarIndicadoresInventario();
+    }
+
+    private void actualizarIndicadoresInventario() {
+        try {
+            servicioMantenimiento.verificarStockBajo();
+        } catch (Exception excepcion) {
+            log.warn("No se pudieron actualizar los indicadores de inventario: {}", excepcion.getMessage());
+        }
     }
 }

@@ -1,13 +1,16 @@
 package com.example.emarkGM.modelo.entidad;
 
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
 import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.MappedCollection;
 import org.springframework.data.relational.core.mapping.Table;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 @Table("pedidos")
@@ -33,13 +36,22 @@ public class Pedido {
     private String estado;
     @Column("fecha_creacion")
     private LocalDateTime fechaCreacion;
+    @Column("codigo_seguimiento")
+    private String codigoSeguimiento;
+    private String transportista;
+    @Column("fecha_entrega_estimada")
+    private LocalDateTime fechaEntregaEstimada;
 
     @MappedCollection(idColumn = "pedido_id")
     private Set<DetallePedido> detalles = new HashSet<>();
 
+    /** Línea de tiempo del pedido. No se persiste en la tabla pedidos. */
+    @Transient
+    private List<HistorialEstadoPedido> historial = new ArrayList<>();
+
     public Pedido() {
         this.fechaCreacion = LocalDateTime.now();
-        this.estado = "COMPLETADO";
+        this.estado = "PENDIENTE";
     }
 
     public Long getId() { return id; }
@@ -81,6 +93,18 @@ public class Pedido {
     public LocalDateTime getFechaCreacion() { return fechaCreacion; }
     public void setFechaCreacion(LocalDateTime fechaCreacion) { this.fechaCreacion = fechaCreacion; }
 
+    public String getCodigoSeguimiento() { return codigoSeguimiento; }
+    public void setCodigoSeguimiento(String codigoSeguimiento) { this.codigoSeguimiento = codigoSeguimiento; }
+
+    public String getTransportista() { return transportista; }
+    public void setTransportista(String transportista) { this.transportista = transportista; }
+
+    public LocalDateTime getFechaEntregaEstimada() { return fechaEntregaEstimada; }
+    public void setFechaEntregaEstimada(LocalDateTime fechaEntregaEstimada) { this.fechaEntregaEstimada = fechaEntregaEstimada; }
+
     public Set<DetallePedido> getDetalles() { return detalles; }
     public void setDetalles(Set<DetallePedido> detalles) { this.detalles = detalles; }
+
+    public List<HistorialEstadoPedido> getHistorial() { return historial; }
+    public void setHistorial(List<HistorialEstadoPedido> historial) { this.historial = historial; }
 }

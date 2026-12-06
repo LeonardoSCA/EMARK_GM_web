@@ -66,3 +66,67 @@ ON CONFLICT (id) DO NOTHING;
 -- Ajustar la secuencia de IDs de productos y categorias para los siguientes inserts
 SELECT setval(pg_get_serial_sequence('categorias', 'id'), COALESCE(MAX(id), 1)) FROM categorias;
 SELECT setval(pg_get_serial_sequence('productos', 'id'), COALESCE(MAX(id), 1)) FROM productos;
+
+-- =========================================================
+-- Pedidos de demostración para el cliente
+-- (prototipo visual de seguimiento de entrega)
+-- =========================================================
+INSERT INTO pedidos (id, usuario_id, nombre_cliente, documento_cliente, tipo_entrega, metodo_pago,
+                     direccion, costo_envio, subtotal, igv, total, estado, fecha_creacion,
+                     codigo_seguimiento, transportista, fecha_entrega_estimada) VALUES
+(1, (SELECT id FROM usuarios WHERE correo = 'cliente@emarkgm.com'), 'Juan Perez Cliente', '20548796321',
+ 'local', 'tarjeta', 'Ate - Av. Los Frutales 123', 25.00, 1055.00, 189.90, 1269.90,
+ 'EN_CAMINO', CURRENT_TIMESTAMP - INTERVAL '2 days', 'GM-2026-DEMO01', 'Emark Express',
+ CURRENT_TIMESTAMP + INTERVAL '1 day'),
+(2, (SELECT id FROM usuarios WHERE correo = 'cliente@emarkgm.com'), 'Juan Perez Cliente', '20548796321',
+ 'provincia', 'transferencia', 'Trujillo - Agencia Shalom Av. America', 45.00, 284.00, 51.12, 380.12,
+ 'ENTREGADO', CURRENT_TIMESTAMP - INTERVAL '9 days', 'GM-2026-DEMO02', 'Agencia Shalom',
+ CURRENT_TIMESTAMP - INTERVAL '6 days'),
+(3, (SELECT id FROM usuarios WHERE correo = 'cliente@emarkgm.com'), 'Juan Perez Cliente', '20548796321',
+ 'local', 'yape', 'San Juan de Lurigancho - Jr. Los Jardines 456', 25.00, 422.00, 75.96, 522.96,
+ 'CONFIRMADO', CURRENT_TIMESTAMP - INTERVAL '4 hours', 'GM-2026-DEMO03', 'Emark Express',
+ CURRENT_TIMESTAMP + INTERVAL '1 day'),
+(4, (SELECT id FROM usuarios WHERE correo = 'cliente@emarkgm.com'), 'Juan Perez Cliente', '20548796321',
+ 'local', 'tarjeta', 'Comas - Av. Tupac Amaru 789', 25.00, 258.00, 46.44, 329.44,
+ 'CANCELADO', CURRENT_TIMESTAMP - INTERVAL '15 days', 'GM-2026-DEMO04', 'Emark Express',
+ CURRENT_TIMESTAMP - INTERVAL '14 days');
+
+INSERT INTO detalle_pedidos (id, pedido_id, producto_id, cantidad, precio_unitario) VALUES
+(1, 1, 5, 1, 890.00),
+(2, 1, 30, 1, 165.00),
+(3, 2, 28, 2, 142.00),
+(4, 3, 11, 1, 326.00),
+(5, 3, 34, 2, 48.00),
+(6, 4, 19, 3, 86.00);
+
+-- Descontar del inventario el stock reservado por los pedidos activos
+-- (el pedido 4 está cancelado, por lo que su stock no se descuenta).
+UPDATE productos p
+SET stock = GREATEST(0, p.stock - d.cantidad)
+FROM (
+    SELECT producto_id, SUM(cantidad) AS cantidad
+    FROM detalle_pedidos
+    WHERE pedido_id IN (1, 2, 3)
+    GROUP BY producto_id
+) d
+WHERE p.id = d.producto_id;
+
+INSERT INTO pedido_estados (id, pedido_id, estado, comentario, fecha) VALUES
+(1, 1, 'PENDIENTE', 'Pedido recibido. Pago registrado en modo demostración.', CURRENT_TIMESTAMP - INTERVAL '2 days'),
+(2, 1, 'CONFIRMADO', 'Pago confirmado con tarjeta. Iniciamos la preparación.', CURRENT_TIMESTAMP - INTERVAL '2 days' + INTERVAL '20 minutes'),
+(3, 1, 'EN_PREPARACION', 'Repuestos verificados y embalados en almacén Lima.', CURRENT_TIMESTAMP - INTERVAL '1 day' - INTERVAL '2 hours'),
+(4, 1, 'EN_CAMINO', 'Tu pedido salió del almacén. El conductor está en ruta.', CURRENT_TIMESTAMP - INTERVAL '4 hours'),
+(5, 2, 'PENDIENTE', 'Pedido recibido. Pago registrado en modo demostración.', CURRENT_TIMESTAMP - INTERVAL '9 days'),
+(6, 2, 'CONFIRMADO', 'Transferencia verificada. Iniciamos la preparación.', CURRENT_TIMESTAMP - INTERVAL '9 days' + INTERVAL '15 minutes'),
+(7, 2, 'EN_PREPARACION', 'Pedido embalado para envío a provincia.', CURRENT_TIMESTAMP - INTERVAL '8 days'),
+(8, 2, 'EN_CAMINO', 'Paquete entregado a la agencia Shalom.', CURRENT_TIMESTAMP - INTERVAL '7 days'),
+(9, 2, 'ENTREGADO', 'Pedido recibido en agencia destino. ¡Gracias por tu compra!', CURRENT_TIMESTAMP - INTERVAL '6 days' + INTERVAL '6 hours'),
+(10, 3, 'PENDIENTE', 'Pedido recibido. Validando pago con Yape.', CURRENT_TIMESTAMP - INTERVAL '4 hours'),
+(11, 3, 'CONFIRMADO', 'Pago Yape confirmado. Preparando tu pedido.', CURRENT_TIMESTAMP - INTERVAL '3 hours'),
+(12, 4, 'PENDIENTE', 'Pedido recibido. Pago registrado en modo demostración.', CURRENT_TIMESTAMP - INTERVAL '15 days'),
+(13, 4, 'CANCELADO', 'Pedido cancelado por el cliente: repuesto equivocado. Stock devuelto al inventario.', CURRENT_TIMESTAMP - INTERVAL '15 days' + INTERVAL '3 hours');
+
+-- Ajustar secuencias para los pedidos creados desde la web
+SELECT setval(pg_get_serial_sequence('pedidos', 'id'), COALESCE(MAX(id), 1)) FROM pedidos;
+SELECT setval(pg_get_serial_sequence('detalle_pedidos', 'id'), COALESCE(MAX(id), 1)) FROM detalle_pedidos;
+SELECT setval(pg_get_serial_sequence('pedido_estados', 'id'), COALESCE(MAX(id), 1)) FROM pedido_estados;

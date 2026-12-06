@@ -19,6 +19,11 @@ target/
 *.iml
 *.ipr
 
+### Emark GM — artefactos de ejecución ###
+logs/
+backups/
+cp.txt
+
 ### NetBeans ###
 /nbproject/private/
 /nbbuild/
