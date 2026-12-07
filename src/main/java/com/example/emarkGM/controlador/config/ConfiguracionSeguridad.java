@@ -1,8 +1,11 @@
 package com.example.emarkGM.controlador.config;
 
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -34,6 +37,16 @@ public class ConfiguracionSeguridad {
                 .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000))
             )
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // Sin esta configuración Spring devuelve 403 tanto para token ausente
+            // como para permisos insuficientes. Distinguimos 401 (no autenticado)
+            // de 403 (autenticado sin permisos) para que el frontend reaccione.
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((peticion, respuesta, excepcion) ->
+                    escribirError(respuesta, HttpServletResponse.SC_UNAUTHORIZED,
+                        "Debes iniciar sesión o tu sesión expiró"))
+                .accessDeniedHandler((peticion, respuesta, excepcion) ->
+                    escribirError(respuesta, HttpServletResponse.SC_FORBIDDEN,
+                        "No tienes permisos para realizar esta operación")))
             .authorizeHttpRequests(auth -> auth
                 // Rutas públicas de autenticación y recursos estáticos
                 .requestMatchers("/api/autenticacion/**").permitAll()
@@ -77,5 +90,17 @@ public class ConfiguracionSeguridad {
         UrlBasedCorsConfigurationSource fuente = new UrlBasedCorsConfigurationSource();
         fuente.registerCorsConfiguration("/**", configuracion);
         return fuente;
+    }
+
+    private static void escribirError(HttpServletResponse respuesta, int estado, String mensaje)
+            throws java.io.IOException {
+        respuesta.setStatus(estado);
+        respuesta.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        respuesta.setCharacterEncoding("UTF-8");
+        String idCorrelacion = MDC.get("correlationId");
+        String cuerpo = "{\"estado\":" + estado
+                + ",\"error\":\"" + mensaje.replace("\"", "'") + "\""
+                + ",\"idCorrelacion\":\"" + (idCorrelacion == null ? "" : idCorrelacion) + "\"}";
+        respuesta.getWriter().write(cuerpo);
     }
 }

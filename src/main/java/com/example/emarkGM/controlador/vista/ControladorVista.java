@@ -1,5 +1,6 @@
 package com.example.emarkGM.controlador.vista;
 
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
@@ -9,6 +10,15 @@ import org.springframework.web.bind.annotation.GetMapping;
  */
 @Controller
 public class ControladorVista {
+
+    /**
+     * Evita que el navegador genere un 404/500 por la petición automática a
+     * /favicon.ico. La aplicación no distribuye un icono propio.
+     */
+    @GetMapping("/favicon.ico")
+    public ResponseEntity<Void> favicon() {
+        return ResponseEntity.noContent().build();
+    }
 
     @GetMapping("/")
     public String inicio() {

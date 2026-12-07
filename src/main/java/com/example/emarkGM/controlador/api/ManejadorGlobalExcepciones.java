@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -39,6 +40,18 @@ public class ManejadorGlobalExcepciones {
                                                                    HttpServletRequest peticion) {
         log.warn("Regla de negocio incumplida: {}", excepcion.getMessage());
         return construirRespuesta(HttpStatus.BAD_REQUEST, excepcion.getMessage(), peticion);
+    }
+
+    /**
+     * Un recurso estático inexistente (por ejemplo, /favicon.ico) no es un error
+     * interno del servidor: debe responder 404 y no ensuciar el log con trazas.
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Map<String, Object>> manejarRecursoEstaticoNoEncontrado(
+            NoResourceFoundException excepcion,
+            HttpServletRequest peticion) {
+        log.debug("Recurso estático no encontrado: {}", excepcion.getResourcePath());
+        return construirRespuesta(HttpStatus.NOT_FOUND, "Recurso no encontrado", peticion);
     }
 
     @ExceptionHandler(Exception.class)

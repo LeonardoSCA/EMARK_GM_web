@@ -5,6 +5,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -19,6 +21,8 @@ import java.util.List;
 
 @Component
 public class FiltroAutenticacionJwt extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(FiltroAutenticacionJwt.class);
 
     private final ServicioJwt servicioJwt;
 
@@ -62,7 +66,10 @@ public class FiltroAutenticacionJwt extends OncePerRequestFilter {
                 }
             }
         } catch (Exception excepcion) {
-            // Token inválido o expirado -> continúa la cadena sin autenticación
+            // Token inválido o expirado -> continúa la cadena sin autenticación.
+            // Se registra en DEBUG para no llenar el log con sesiones vencidas.
+            log.debug("Token JWT inválido o expirado en {}: {}",
+                    solicitud.getRequestURI(), excepcion.getMessage());
         }
 
         cadenaFiltros.doFilter(solicitud, respuesta);

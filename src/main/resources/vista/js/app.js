@@ -222,6 +222,38 @@ function getAuthToken() {
   return localStorage.getItem(EMARK.AUTH_TOKEN_KEY);
 }
 
+function decodificarPayloadJwt(token) {
+  try {
+    const parte = String(token || "").split(".")[1];
+    if (!parte) return null;
+    const base64 = parte.replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(base64));
+  } catch {
+    return null;
+  }
+}
+
+function tokenExpirado(token) {
+  const payload = decodificarPayloadJwt(token);
+  if (!payload || !payload.exp) return false;
+  return payload.exp * 1000 <= Date.now();
+}
+
+// Limpia la sesión local sin recargar la página (para sesiones vencidas).
+function cerrarSesionLocal() {
+  localStorage.removeItem(EMARK.AUTH_TOKEN_KEY);
+  localStorage.removeItem(EMARK.AUTH_USER_KEY);
+  renderAuthNav();
+}
+
+function verificarSesionLocal() {
+  const token = getAuthToken();
+  if (token && tokenExpirado(token)) {
+    cerrarSesionLocal();
+    showToast("Tu sesión expiró. Inicia sesión nuevamente.");
+  }
+}
+
 function getCurrentUser() {
   try {
     const raw = localStorage.getItem(EMARK.AUTH_USER_KEY);
@@ -1009,7 +1041,14 @@ function initCartPage() {
       });
 
       if (!res.ok) {
-        throw new Error("No se pudo registrar la compra en el servidor");
+        const mensaje = await readApiError(res);
+        if (res.status === 401 || res.status === 403) {
+          cerrarSesionLocal();
+          const authModal = document.getElementById("authModal");
+          if (authModal) new bootstrap.Modal(authModal).show();
+          throw new Error("Tu sesión expiró o no es válida. Inicia sesión nuevamente.");
+        }
+        throw new Error(mensaje || "No se pudo registrar la compra en el servidor");
       }
 
       const orderConfirm = await res.json();
@@ -2085,6 +2124,7 @@ function initHeaderSearch() {
 // ==========================================
 document.addEventListener("DOMContentLoaded", () => {
   ensureAuthModalInDOM();
+  verificarSesionLocal();
   renderAuthNav();
   updateCartBadge();
   initHeaderSearch();
